@@ -41,6 +41,7 @@ title: "Chain information"
 | Max contract bytecode size | The maximum size of the bytecode or program that a smart contract can have on Starknet | 81,920 felts |
 | Max contract class size | The maximum size for the Sierra file of a contract class within Starknet<br /><br />**Note:** This limit is important for ensuring the network's scalability and security. | 4,089,446 bytes |
 | IP address limits | The amount of contract reads that a single IP address can make (in order to reduce network spam) | 200 per min per IP address |
+| Preconfirmed block polling | Delay added to some `get_preconfirmed_block` replies under certain conditions. See [Preconfirmed block polling](#preconfirmed-block-polling). | 1.7 seconds |
 | Signature length | The maximum length of a signature | 4,000 felts |
 | Calldata length | The maximum length of a transaction calldata | 5,000 felts |
 
@@ -64,6 +65,24 @@ title: "Chain information"
 | Range Check 96 | 71,428,571 |
 | Add Mod | 16,000,000 |
 | Mul Mod | 6,622,516 |
+
+## Preconfirmed block polling
+
+`get_preconfirmed_block` on the feeder gateway is one of the queries full nodes use to sync, so it stays supported. To keep its load down, ask only for what is new.
+
+`blockNumber` is a block height or `latest`. `blockIdentifier` tells the gateway which version of that block you already have; a stale or wrong value is not an error, you just get the full block.
+
+1. Call `GET /feeder_gateway/get_preconfirmed_block?blockNumber=latest&blockIdentifier=0`. `blockIdentifier` is required, and a request without it returns an error; any value works on the first call. The reply is the full preconfirmed block with a `block_identifier` field.
+2. On every later call, pass the `block_identifier` you received as `blockIdentifier`, and the number of transactions you already have as `knownTransactionCount`.
+3. The reply is `{"changed": false}` when there is nothing new, only the transactions after the ones you have when the identifier still matches, or the full block with a new `block_identifier` when it does not. The identifier changes when the block's round changes, and with `latest` also when the next block starts.
+
+Replies that carry transactions of the newest preconfirmed block are delayed (see [Current limits](#current-limits-mainnet)) when:
+
+- the request has an empty `blockIdentifier`,
+- `knownTransactionCount` is more than a second behind what the client was already sent (an identifier that does not match counts as zero), or
+- the same IP asks again, within 10 seconds and while that block is still open, for data it was already sent.
+
+Replies for older preconfirmed blocks are never delayed. Replies to requests with an empty `blockIdentifier` carry a `Starknet-Preconfirmed-Request-Shape: legacy` header and a `Link` header pointing to this section.
 
 ## Deprecated features
 
